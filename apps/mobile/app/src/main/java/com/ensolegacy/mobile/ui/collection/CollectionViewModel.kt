@@ -13,14 +13,20 @@ import com.ensolegacy.mobile.data.local.BonsaiEntity
 import com.ensolegacy.mobile.data.local.ReminderWithBonsai
 import com.ensolegacy.mobile.data.repository.BonsaiRepository
 import com.ensolegacy.mobile.data.repository.CareReminderRepository
+import com.ensolegacy.mobile.data.repository.MilestoneRepository
+import com.ensolegacy.mobile.data.repository.StageTransitionRepository
 import com.ensolegacy.mobile.domain.BonsaiStage
 import com.ensolegacy.mobile.domain.HealthStatus
 import com.ensolegacy.mobile.domain.Species
 import com.ensolegacy.mobile.domain.TreeFormData
+import com.ensolegacy.mobile.feature.export.CollectionExportItem
+import com.ensolegacy.mobile.feature.export.ExportFormatter
+import com.ensolegacy.mobile.feature.export.TreeExport
 import java.time.Year
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,11 +37,19 @@ import kotlinx.coroutines.launch
 class CollectionViewModel(
     private val repository: BonsaiRepository,
     private val careReminderRepository: CareReminderRepository,
+    private val milestoneRepository: MilestoneRepository,
+    private val stageTransitionRepository: StageTransitionRepository,
     speciesCatalog: SpeciesCatalog,
 ) : ViewModel() {
 
     /** Static starter catalog backing the add-tree species picker. */
     val species: List<Species> = speciesCatalog.all
+
+    /** Catalog scientific names keyed by lower-cased common name (how trees store species). */
+    private val scientificNames: Map<String, String> =
+        species.associate { it.commonName.lowercase() to it.scientificName }
+
+    private fun scientificNameOf(species: String): String? = scientificNames[species.trim().lowercase()]
 
     val uiState: StateFlow<CollectionUiState> =
         combine(
@@ -95,11 +109,54 @@ class CollectionViewModel(
         viewModelScope.launch { repository.remove(id) }
     }
 
+    /** Species present in the collection, for the export picker. */
+    fun exportSpeciesOptions(collection: List<BonsaiEntity>): List<String> =
+        ExportFormatter().speciesOptions(collection.map { it.species })
+
+    /**
+     * Build the collection export text. [species] null = every species, grouped.
+     * With [fullContext] and a [species], exports the full context of every tree
+     * of that species instead of the summary.
+     */
+    suspend fun buildExport(species: String?, fullContext: Boolean): String {
+        val formatter = ExportFormatter()
+        val collection = repository.observeCollection().first()
+        if (fullContext && species != null) {
+            val trees = collection
+                .filter { formatter.isSameSpecies(it.species, species) }
+                .map { loadTreeExport(it) }
+            return formatter.speciesContext(species, trees, scientificNameOf(species))
+        }
+        val items = collection.map { bonsai ->
+            CollectionExportItem(
+                bonsai = bonsai,
+                milestoneCount = milestoneRepository.observeMilestones(bonsai.id).first().size,
+            )
+        }
+        return formatter.collection(items, species, ::scientificNameOf)
+    }
+
+    private suspend fun loadTreeExport(bonsai: BonsaiEntity): TreeExport =
+        TreeExport(
+            bonsai = bonsai,
+            scientificName = scientificNameOf(bonsai.species),
+            milestones = milestoneRepository.observeMilestones(bonsai.id).first(),
+            transitions = stageTransitionRepository.observeForBonsai(bonsai.id).first(),
+            photos = milestoneRepository.observePhotos(bonsai.id).first(),
+            reminders = careReminderRepository.observeForBonsai(bonsai.id).first(),
+        )
+
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as EnsoApp
-                CollectionViewModel(app.bonsaiRepository, app.careReminderRepository, app.speciesCatalog)
+                CollectionViewModel(
+                    app.bonsaiRepository,
+                    app.careReminderRepository,
+                    app.milestoneRepository,
+                    app.stageTransitionRepository,
+                    app.speciesCatalog,
+                )
             }
         }
     }

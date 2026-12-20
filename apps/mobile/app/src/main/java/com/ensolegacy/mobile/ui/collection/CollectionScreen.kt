@@ -17,12 +17,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +71,8 @@ import com.ensolegacy.mobile.domain.BonsaiStage
 import com.ensolegacy.mobile.domain.HealthStatus
 import com.ensolegacy.mobile.ui.components.HealthPill
 import com.ensolegacy.mobile.ui.components.PulsingDot
+import com.ensolegacy.mobile.ui.components.shareText
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,7 +82,10 @@ fun CollectionScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
     val isEmpty = uiState.collection.isEmpty() && !uiState.isLoading
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -84,6 +101,15 @@ fun CollectionScreen(
                     )
                 },
                 actions = {
+                    if (uiState.collection.isNotEmpty()) {
+                        IconButton(onClick = { showExport = true }) {
+                            Icon(
+                                Icons.Default.Share,
+                                contentDescription = "Export collection",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     IconButton(onClick = { /* TODO: notifications screen */ }) {
                         Icon(
                             Icons.Default.Notifications,
@@ -143,6 +169,25 @@ fun CollectionScreen(
         }
     }
 
+    if (showExport) {
+        ExportDialog(
+            speciesOptions = viewModel.exportSpeciesOptions(uiState.collection),
+            onDismiss = { showExport = false },
+            onExport = { species, fullContext ->
+                showExport = false
+                scope.launch {
+                    val text = viewModel.buildExport(species, fullContext)
+                    val subject = when {
+                        species == null -> "Ensō Legacy collection"
+                        fullContext -> "$species — tree context"
+                        else -> "Ensō Legacy collection: $species"
+                    }
+                    shareText(context, subject, text)
+                }
+            },
+        )
+    }
+
     if (showAddSheet) {
         AddTreeSheet(
             species = viewModel.species,
@@ -152,6 +197,92 @@ fun CollectionScreen(
                 showAddSheet = false
             },
         )
+    }
+}
+
+/**
+ * Export picker: all species (grouped summary) or one species. For a single
+ * species the owner can also choose the full per-tree context instead.
+ * [onExport] receives the chosen species (null = all) and the context flag.
+ */
+@Composable
+private fun ExportDialog(
+    speciesOptions: List<String>,
+    onDismiss: () -> Unit,
+    onExport: (species: String?, fullContext: Boolean) -> Unit,
+) {
+    var selected by remember { mutableStateOf<String?>(null) }
+    var fullContext by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export collection") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                ExportOption(
+                    label = "All species (grouped)",
+                    selected = selected == null,
+                    onSelect = {
+                        selected = null
+                        fullContext = false
+                    },
+                )
+                speciesOptions.forEach { species ->
+                    ExportOption(
+                        label = species,
+                        selected = selected == species,
+                        onSelect = { selected = species },
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = fullContext,
+                            enabled = selected != null,
+                            role = Role.Checkbox,
+                            onValueChange = { fullContext = it },
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = fullContext, onCheckedChange = null, enabled = selected != null)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("Full context for each tree", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "History, photo captions, and care schedule. One species only.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onExport(selected, fullContext && selected != null) }) {
+                Text("Share")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ExportOption(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

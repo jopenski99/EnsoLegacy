@@ -85,4 +85,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // JVM unit tests (pure-Kotlin logic such as the export formatter)
+    testImplementation("junit:junit:4.13.2")
 }

@@ -70,12 +70,16 @@ See [CLAUDE.md](CLAUDE.md) for architecture and the root [CLAUDE.md](../../CLAUD
 
 ## 🗄️ Data, sync & export (later phases)
 - [ ] Supabase sync (repository remote source)
+- [x] **Text export — collection**: Markdown summary grouped by species (all species or one), shared via the system share sheet
+- [x] **Text export — tree context**: one tree's provenance, merged stage/milestone history, photo captions, care schedule (detail ⋮ → Export context); also every tree of one species
+- [ ] Export: include photos (images) — deferred from the text MVP
 - [ ] **Tree Passport** export (basic PDF free)
 - [ ] Public **QR tree-history** linkage
 - [ ] Gratitude Leaf profile mark
 
 ## 🛠️ Technical / infra
 - [ ] First git commit + branch strategy
+- [x] JVM unit-test source set (JUnit 4) — export formatter covered
 - [ ] Unit tests (repository, migrations) + UI tests
 - [ ] CI build (GitHub Actions: assembleDebug + lint)
 - [ ] Reconsider DI (Hilt) if wiring grows

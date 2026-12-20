@@ -93,6 +93,7 @@ import com.ensolegacy.mobile.domain.Placement
 import com.ensolegacy.mobile.ui.camera.CameraCaptureDialog
 import com.ensolegacy.mobile.ui.collection.AddTreeSheet
 import com.ensolegacy.mobile.ui.components.HealthPill
+import com.ensolegacy.mobile.ui.components.shareText
 import java.time.Instant
 import java.time.Year
 import java.time.ZoneId
@@ -116,6 +117,7 @@ fun BonsaiDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var showSetup by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     val bonsai = uiState.bonsai
@@ -170,6 +172,16 @@ fun BonsaiDetailScreen(
                                 onClick = {
                                     menuOpen = false
                                     showEdit = true
+                                },
+                            )
+                            // Share this tree's full story as text (e.g. into an AI chat).
+                            DropdownMenuItem(
+                                text = { Text("Export context") },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.buildContextExport()?.let { text ->
+                                        shareText(context, "${bonsai.name} — tree context", text)
+                                    }
                                 },
                             )
                             DropdownMenuItem(

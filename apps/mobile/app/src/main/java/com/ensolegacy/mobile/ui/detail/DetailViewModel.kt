@@ -25,6 +25,8 @@ import com.ensolegacy.mobile.domain.CareDefaults
 import com.ensolegacy.mobile.domain.HealthStatus
 import com.ensolegacy.mobile.domain.Species
 import com.ensolegacy.mobile.domain.TreeFormData
+import com.ensolegacy.mobile.feature.export.ExportFormatter
+import com.ensolegacy.mobile.feature.export.TreeExport
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -188,6 +190,24 @@ class DetailViewModel(
     /** Reschedule a care task to a specific date chosen by the owner. */
     fun rescheduleReminder(id: Long, newDueAt: Long) {
         viewModelScope.launch { careReminders.reschedule(id, newDueAt) }
+    }
+
+    /**
+     * This tree's full context as shareable Markdown text, built from the
+     * already-observed state. Null while the tree hasn't loaded (or was deleted).
+     */
+    fun buildContextExport(): String? {
+        val state = uiState.value
+        val bonsai = state.bonsai ?: return null
+        val tree = TreeExport(
+            bonsai = bonsai,
+            scientificName = speciesByName[bonsai.species.trim().lowercase()]?.scientificName,
+            milestones = state.timeline.map { it.milestone },
+            transitions = state.stageHistory,
+            photos = state.timeline.flatMap { it.photos } + state.vaultPhotos,
+            reminders = state.reminders,
+        )
+        return ExportFormatter().treeContext(tree)
     }
 
     /** Delete this tree and all its photo files. The caller navigates back. */
